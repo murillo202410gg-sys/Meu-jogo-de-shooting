@@ -214,10 +214,11 @@ for(const k in cfg){const el=$(k);if(!el||typeof cfg[k]!=='number')continue;el.v
 
 /* ---------- cena ---------- */
 const renderer=new T.WebGLRenderer({canvas:$('c'),powerPreference:'high-performance'});
+renderer.outputEncoding=T.sRGBEncoding;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;renderer.shadowMap.type=T.PCFSoftShadowMap;
 const scene=new T.Scene();scene.background=new T.Color(0xbfd2da);scene.fog=new T.Fog(0xbfd2da,50,140);
 const cam=new T.PerspectiveCamera(65,1,.1,400);
-scene.add(new T.HemisphereLight(0xd8ecff,0x6a5a3c,.78));
-const sun=new T.DirectionalLight(0xffdca8,.85);sun.position.set(30,50,20);scene.add(sun,sun.target);
+scene.add(new T.HemisphereLight(0xd8ecff,0x6a5a3c,.88));
+const sun=new T.DirectionalLight(0xffdca8,.95);sun.position.set(30,50,20);scene.add(sun,sun.target);
 Object.assign(sun.shadow.camera,{left:-35,right:35,top:35,bottom:-35,near:1,far:140});
 sun.shadow.mapSize.set(1024,1024);sun.shadow.bias=-.002;
 const mats={};
@@ -1111,7 +1112,7 @@ const sky=new T.Group();scene.add(sky);
 let resScale=1,baseRatio=1;
 function quality(){
  const q=cfg.q,shadows=cfg.sh>0;
- baseRatio=Math.min(devicePixelRatio,[.85,1.15,1.6][q]);if(!cfg.auto)resScale=1;
+ baseRatio=Math.min(devicePixelRatio,[.82,1.08,1.42][q]);if(!cfg.auto)resScale=1;
  renderer.setPixelRatio(baseRatio*resScale);
  scene.fog.near=[40,60,85][q];scene.fog.far=[105,155,220][q];cam.far=scene.fog.far+40;cullT=0;
  const size=cfg.sh===2?1024:512;
@@ -1196,7 +1197,7 @@ function noise(vol,freq,dur,type='lowpass',delay=0,pan=0){if(!ac||!cfg.snd||vol<
 function tone(f,dur=.08,vol=.15,type='sine',delay=0,to=0,pan=0){if(!ac||!cfg.snd||vol<.008)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+delay;o.type=type;o.frequency.setValueAtTime(f,t);if(to)o.frequency.exponentialRampToValueAtTime(to,t+dur);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g);g.connect(out(pan));o.start(t);o.stop(t+dur)}
 const beep=(f,dur,vol)=>tone(f,dur,vol);
 const SHOT={pistol:[.45,2600,.14,190],smg:[.33,3200,.09,170],rifle:[.5,1900,.18,140],shotgun:[.7,1100,.34,90],sniper:[.75,1400,.55,80]};
-function gunSound(k,vol=1,pan=0){const[v,f,d,t]=SHOT[k];noise(v*vol,f*(.4+.6*vol),d,'lowpass',0,pan);tone(t,d*.8,v*vol*.6,'triangle',0,40,pan);if(vol>.6)noise(.1,5000,.05,'highpass')}
+function gunSound(k,vol=1,pan=0){const[v,f,d,t]=SHOT[k];noise(v*vol,f*(.4+.6*vol),d,'lowpass',0,pan);tone(t,d*.8,v*vol*.6,'triangle',0,40,pan);tone(Math.max(55,t*.62),d*.55,v*vol*.38,'sine',0,Math.max(45,t*.28),pan);noise(.08*vol,Math.min(6500,f*2.5),.025,'highpass',0,pan);if(vol>.6)noise(.1,5000,.05,'highpass')}
 const click=(delay,f=1800,v=.16)=>{noise(v,f,.045,'bandpass',delay);tone(f/6,.04,v*.4,'square',delay)};
 function reloadSound(t){click(.1,1500);click(t*.45,900,.25);click(t*.75,2200);click(t*.9,2800,.22)}
 const stepSound=(vol,pan=0)=>noise(vol,R(500,800),.09,'lowpass',0,pan);
@@ -1655,14 +1656,16 @@ function updateCamera(dt=.016){
  const rp=P.reloading>0?1-P.reloading/w2:0;rk=P.reloading>0?Math.min(1,Math.sin(Math.PI*rp)*1.8):rk*(1-damp(12));
  air+=((P.ground?0:clamp(-P.vy*.012,-.07,.07))-air)*damp(10);const breathe=Math.sin(performance.now()*.0022)*.004*(1-adsK*.8);
  const run=P.sprint&&move>.5&&!P.reloading?1:0;P.runK=(P.runK||0)+(run-(P.runK||0))*damp(9);
- vm.position.set(.16*q+bx*.012*(q+.15)+swayX*q-P.runK*.05,
-  (-.165)*q+(-G.sight)*adsK-by*.012*(q+.15)+swayY*q-rk*.09-drawK*.3+breathe+air*q-dip*.25-P.runK*.04-(P.healing>0?.25:0),
-  -.47*q-.3*adsK+kick*.055);
- vm.rotation.set(kick*.09*(1-adsK*.7)+rk*.5-drawK*.7+swayY*q,swayX*1.5*q+P.runK*.7+rk*.25,rk*.45+P.runK*.3);
+ const stride=Math.sin(bob*2.1)*P.runK,lateral=Math.sin(bob*1.05)*P.runK;
+ vm.position.set(.16*q+bx*.012*(q+.15)+swayX*q-P.runK*.05+lateral*.018,
+  (-.165)*q+(-G.sight)*adsK-by*.012*(q+.15)+swayY*q-rk*.09-drawK*.3+breathe+air*q-dip*.25-P.runK*.04+stride*.025-(P.healing>0?.25:0),
+  -.47*q-.3*adsK+kick*.055+kick*.12);
+ vm.rotation.set(kick*.09*(1-adsK*.7)+rk*.5-drawK*.7+swayY*q+stride*.035,swayX*1.5*q+P.runK*.7+rk*.25+lateral*.04,rk*.45+P.runK*.3+lateral*.035);
  if(G.mag){const out=rp>.2&&rp<.7?Math.sin((rp-.2)/.5*Math.PI):0;G.mag.position.y=G.magY-out*.28;G.mag.visible=!(rp>.38&&rp<.52);
   armL_.userData.base||(armL_.userData.base=armL_.position.clone());const b=armL_.userData.base,mp=G.mag.position,a=Math.min(1,out*1.6);
   armL_.position.set(b.x+(mp.x-b.x)*a,b.y+(mp.y-.1-b.y)*a,b.z+(mp.z-b.z)*a)}
  if(G.pm){const u=1-Math.max(0,P.cool)/w.rate,pz=P.shot!==undefined&&P.cool>0&&u>.25?Math.sin((u-.25)/.75*Math.PI)*.09:0,rl=rk>0?Math.abs(Math.sin(rp*18))*.06:0;G.pm.position.z=-.38+pz+rl;armL_.position.z=-.36+pz+rl}
+ armR_.rotation.x=.5+rk*.16;armL_.rotation.x=(k==='pistol'?.45:.42)+rk*.18;
  vFlash.visible=flashT>0;if(vFlash.visible){vFlash.rotation.z=R(0,3);vFlash.scale.setScalar(R(.8,1.25))}
  vm.visible=!scoped||adsK<.6;
  animSkin(skinOf(k),vSparks,G.muzzle,dt);
