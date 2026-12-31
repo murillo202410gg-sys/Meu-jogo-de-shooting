@@ -8,7 +8,9 @@
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
 html,body{width:100%;height:100%;overflow:hidden;background:#101820;color:#fff;font-family:system-ui,Roboto,sans-serif;touch-action:none}
-canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;filter:saturate(1.12) contrast(1.055) brightness(1.015)}
+#cine{position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;mix-blend-mode:screen}
+#hud{z-index:3}
 .hide{display:none!important}
 #hud,#hud>*{position:fixed}#hud{inset:0;pointer-events:none}
 .btn{pointer-events:auto;touch-action:none;border:2px solid #fff6;background:#0008;color:#fff;border-radius:50%;font-weight:800;font-size:11px;display:flex;align-items:center;justify-content:center;text-align:center;width:54px;height:54px}
@@ -117,7 +119,7 @@ input[type=text],input[type=password],textarea{user-select:text;-webkit-user-sel
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
+<canvas id="c"></canvas><canvas id="cine" aria-hidden="true"></canvas>
 <div id="hud" class="hide">
  <div id="netstat"></div><div id="hurt"></div><div id="scope" class="hide"></div><div id="dir"></div>
  <canvas id="map" width="124" height="124"></canvas>
@@ -470,7 +472,18 @@ const TX={
  asphalt:canvasTex(128,(g,s)=>{g.fillStyle='#55585c';g.fillRect(0,0,s,s);speckle(g,s,2600,.2);g.strokeStyle='rgba(0,0,0,.45)';for(let i=0;i<5;i++){let x=R(10,s-10),y=R(0,s);g.beginPath();g.moveTo(x,y);for(let k=0;k<4;k++){x+=R(-9,9);y+=R(3,10);g.lineTo(x,y)}g.stroke()}g.fillStyle='#d9d2b4';g.fillRect(62,8,4,58);g.fillStyle='rgba(235,235,235,.75)';g.fillRect(5,0,3,s);g.fillRect(120,0,3,s);g.fillStyle='rgba(20,20,20,.35)';g.beginPath();g.ellipse(34,92,9,13,.3,0,7);g.fill()}),
  dirt:canvasTex(128,(g,s)=>{g.fillStyle='#b09468';g.fillRect(0,0,s,s);speckle(g,s,2400,.25);g.fillStyle='rgba(80,55,30,.17)';g.fillRect(28,0,18,s);g.fillRect(82,0,18,s)})};
 for(const k of['asphalt','dirt'])TX[k].anisotropy=4;
-const lam=(map,o={})=>new T.MeshLambertMaterial({vertexColors:true,map,...o});
+const normalCache=new WeakMap();
+function proceduralNormal(map,strength=.72){
+ if(!map||!map.image||!map.image.width||map.image.width>256)return null;
+ if(normalCache.has(map))return normalCache.get(map);
+ const src=document.createElement('canvas'),w=map.image.width,h=map.image.height;src.width=w;src.height=h;
+ const sg=src.getContext('2d',{willReadFrequently:true});sg.drawImage(map.image,0,0,w,h);
+ const data=sg.getImageData(0,0,w,h).data,out=document.createElement('canvas');out.width=w;out.height=h;
+ const og=out.getContext('2d'),im=og.createImageData(w,h),lum=(x,y)=>{x=(x+w)%w;y=(y+h)%h;const i=(y*w+x)*4;return(data[i]*.299+data[i+1]*.587+data[i+2]*.114)/255};
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4,dx=(lum(x+1,y)-lum(x-1,y))*strength,dy=(lum(x,y+1)-lum(x,y-1))*strength;
+  const nx=-dx,ny=-dy,nz=1,len=Math.hypot(nx,ny,nz)||1;im.data[i]=(nx/len*.5+.5)*255;im.data[i+1]=(ny/len*.5+.5)*255;im.data[i+2]=(nz/len*.5+.5)*255;im.data[i+3]=255}
+ og.putImageData(im,0,0);const tex=new T.CanvasTexture(out);tex.wrapS=map.wrapS;tex.wrapT=map.wrapT;tex.repeat.copy(map.repeat);tex.anisotropy=2;normalCache.set(map,tex);return tex}
+const lam=(map,o={})=>{const m=new T.MeshStandardMaterial({vertexColors:true,map,roughness:.9,metalness:.035,...o});const nm=proceduralNormal(map);if(nm){m.normalMap=nm;m.normalScale.set(.42,.42)}return m};
 /* todas as texturas num atlas 4x4: um só material por bloco = poucas chamadas de desenho */
 const [FLAT,PLASTER,BRICK,PLANKS,CONCRETE,METAL,CRATE,TILES,SHINGLE,LIT]=[0,1,2,3,4,5,6,7,8,9];
 const atlas=(()=>{const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,512,512);
@@ -1101,7 +1114,7 @@ const birds=new T.Group();scene.add(birds);
 {const g=merged([[.9,.04,.22,0x333333,-.42,0,0],[.9,.04,.22,0x333333,.42,0,0],[.14,.12,.5,0x222222]]);for(let i=0;i<7;i++){const b=new T.Mesh(g,vcMat);b.userData={a:i*.9,r:28+i*7,h:30+i%3*4};birds.add(b)}}
 /* céu, sol, montanhas e nuvens */
 const sky=new T.Group();scene.add(sky);
-{const g=new T.SphereGeometry(1,20,12),t=canvasTex(256,(c,s)=>{const gr=c.createLinearGradient(0,0,0,s);gr.addColorStop(0,'#2b63b5');gr.addColorStop(.36,'#79b4e4');gr.addColorStop(.47,'#e9e3d2');gr.addColorStop(.52,'#b9d3df');gr.addColorStop(1,'#b9d3df');c.fillStyle=gr;c.fillRect(0,0,s,s);
+{const g=new T.SphereGeometry(1,20,12),t=canvasTex(256,(c,s)=>{const gr=c.createLinearGradient(0,0,0,s);gr.addColorStop(0,'#244b79');gr.addColorStop(.34,'#6e9fba');gr.addColorStop(.46,'#d7aa82');gr.addColorStop(.51,'#d4c6ad');gr.addColorStop(1,'#b7cbd1');c.fillStyle=gr;c.fillRect(0,0,s,s);
   for(let i=0;i<46;i++){const x=(i*83)%s,y=40+(i*29)%62;c.fillStyle='rgba(255,255,255,.13)';for(let k=0;k<5;k++){c.beginPath();c.ellipse(x+k*7-14,y+(k%2)*3,9+(i+k)%8,3+(i+k)%4,0,0,7);c.fill()}}});
  const d=new T.Mesh(g,new T.MeshBasicMaterial({map:t,side:T.BackSide,fog:false,depthWrite:false}));d.renderOrder=-3;sky.add(d);
  const halo=new T.Sprite(new T.SpriteMaterial({map:softTex,color:0xffe2a0,transparent:true,opacity:.55,fog:false,depthWrite:false,blending:T.AdditiveBlending}));halo.position.set(.5,.62,.4);halo.scale.setScalar(.34);halo.renderOrder=-2;sky.add(halo);
@@ -2136,6 +2149,39 @@ function step(dt){
  
  for(const l of loot){l.g.visible=Math.abs(l.g.position.x-cam.position.x)<42&&Math.abs(l.g.position.z-cam.position.z)<42;if(l.g.visible)l.g.rotation.y+=dt*1.6}
 }
+/* ---------- cinema layer: color grade, bloom falso leve, shafts e poeira ---------- */
+const cineCanvas=$('cine'),cineCtx=cineCanvas.getContext('2d',{alpha:true});
+let cineW=0,cineH=0,cineDpr=1;
+const cineDust=Array.from({length:42},(_,i)=>({x:((i*73.17)%997)/997,y:((i*37.91)%991)/991,r:.35+(i%4)*.22,a:.08+(i%5)*.025,v:.008+(i%7)*.002}));
+function drawCinematic(now,dt){
+ const w=innerWidth,h=innerHeight;
+ if(w!==cineW||h!==cineH){cineW=w;cineH=h;cineDpr=Math.min(1,devicePixelRatio||1);cineCanvas.width=Math.max(1,Math.round(w*cineDpr));cineCanvas.height=Math.max(1,Math.round(h*cineDpr));cineCtx.setTransform(cineDpr,0,0,cineDpr,0,0)}
+ const c=cineCtx;c.clearRect(0,0,w,h);
+ const q=cfg.q,t=now*.001;
+ /* vinheta e contraste cinematográfico */
+ let g=c.createRadialGradient(w*.5,h*.43,Math.min(w,h)*.18,w*.5,h*.48,Math.max(w,h)*.76);
+ g.addColorStop(0,'rgba(8,18,28,0)');g.addColorStop(.72,'rgba(8,17,25,.045)');g.addColorStop(1,'rgba(5,12,20,.25)');
+ c.fillStyle=g;c.fillRect(0,0,w,h);
+ if(q>0){
+  /* brilho atmosférico quente perto do horizonte */
+  c.globalCompositeOperation='screen';g=c.createRadialGradient(w*.76,h*.24,0,w*.76,h*.24,Math.max(w,h)*.62);
+  g.addColorStop(0,'rgba(255,190,116,.10)');g.addColorStop(.35,'rgba(255,174,112,.035)');g.addColorStop(1,'rgba(255,174,112,0)');
+  c.fillStyle=g;c.fillRect(0,0,w,h);
+  /* raios crepusculares estilizados, discretos para não competir com a mira */
+  c.save();c.translate(w*.76,h*.18);c.rotate(-.18+Math.sin(t*.08)*.025);
+  for(let i=0;i<7;i++){const a=-1.15+i*.34,reach=Math.max(w,h)*1.15,spread=18+i*3;
+   c.beginPath();c.moveTo(0,0);c.lineTo(Math.cos(a)*reach-Math.sin(a)*spread,Math.sin(a)*reach+Math.cos(a)*spread);
+   c.lineTo(Math.cos(a)*reach+Math.sin(a)*spread,Math.sin(a)*reach-Math.cos(a)*spread);c.closePath();
+   const rg=c.createLinearGradient(0,0,Math.cos(a)*reach,Math.sin(a)*reach);rg.addColorStop(0,'rgba(255,220,170,.025)');rg.addColorStop(1,'rgba(255,220,170,0)');c.fillStyle=rg;c.fill()}
+  c.restore();
+  /* poeira suspensa em contraluz */
+  c.globalCompositeOperation='screen';for(const p of cineDust){p.y-=p.v*dt*12;if(p.y<-.02)p.y=1.02;
+   const x=p.x*w+Math.sin(t*.35+p.x*9)*8,y=p.y*h;c.globalAlpha=p.a;c.fillStyle='#ffe2b5';c.beginPath();c.arc(x,y,p.r,0,Math.PI*2);c.fill()}
+ }
+ c.globalAlpha=1;c.globalCompositeOperation='source-over';
+ /* barras suaves de filme, sem cobrir a interface */
+ if(q===2){c.fillStyle='rgba(8,14,22,.10)';c.fillRect(0,0,w,Math.max(2,h*.008));c.fillRect(0,h-Math.max(2,h*.008),w,Math.max(2,h*.008))}
+}
 function frame(now){
  requestAnimationFrame(frame);
  if(cfg.cap&&now-last<1000/cfg.cap-3)return;
@@ -2156,7 +2202,7 @@ function frame(now){
  if(P){sun.position.set(P.p.x+30,50,P.p.z+20);sun.target.position.copy(P.p)}
  sky.position.copy(cam.position);sky.scale.setScalar(cam.far*.9);
  renderer.clear();renderer.render(scene,cam);
- if(P&&G&&P.alive&&(state==='play'||state==='pause'||state==='end')&&vm.visible){renderer.clearDepth();renderer.render(vScene,vCam)}}
+ if(P&&G&&P.alive&&(state==='play'||state==='pause'||state==='end')&&vm.visible){renderer.clearDepth();renderer.render(vScene,vCam)}drawCinematic(now,dt)}
 renderer.autoClear=false;
 $('c').addEventListener('webglcontextlost',e=>{e.preventDefault();pause();say('Gráficos reiniciando...',5)});
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false;firing=false});
